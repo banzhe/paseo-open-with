@@ -9,6 +9,7 @@ import type {
   PluginText,
 } from "@getpaseo/plugin/client";
 import { appsRpc, launchRpc, type App } from "../shared/open-with";
+import { retryUntilDone, warnIfSlow, withDeadline } from "./calls";
 import { messages } from "./messages";
 
 export const SETTINGS_ID = "open-with";
@@ -98,7 +99,7 @@ export function installMenu(client: PluginClientContext): OpenWithMenu {
 
   const refresh = async () => {
     try {
-      apps = (await client.rpc(appsRpc, {})).apps;
+      apps = (await warnIfSlow("apps RPC", client.rpc(appsRpc, {}))).apps;
     } catch (error) {
       console.error("[open-with] cannot read apps", error);
       return;
@@ -112,19 +113,60 @@ export function installMenu(client: PluginClientContext): OpenWithMenu {
     else removeButton(update.id);
   });
 
-  void (async () => {
-    await refresh();
-    let cursor: string | undefined;
-    do {
-      // `subscribe` on the first page is what makes the handler above receive updates.
-      const page = await client.paseo.workspaces.list({
+  // The buttons do not wait for the app list. A slow apps RPC only delays the menu items.
+  void refresh();
+
+  // A subscribing workspaces.list can wait forever for a connection that the host never
+  // reports, and then no button appears and nothing is logged (#3). Give each page a deadline.
+  // A page that answers after its deadline still adds its buttons; addButton ignores repeats.
+  // Only one subscribing call may be pending, so retries do not pile up subscriptions.
+  // While it waits, retries list without `subscribe`, up to every 30 s. So the buttons appear,
+  // and a workspace created later gets its button at the next list.
+  let subscribing: Promise<unknown> | null = null;
+  let subscribed = false;
+  const listPage = (cursor: string | undefined) => {
+    const subscribe = cursor === undefined && !subscribed && subscribing === null;
+    const call = Promise.resolve().then(() =>
+      client.paseo.workspaces.list({
         page: { limit: 200, cursor },
-        ...(cursor === undefined ? { subscribe: {} } : {}),
+        // `subscribe` on the first page is what makes the handler above receive updates.
+        ...(subscribe ? { subscribe: {} } : {}),
+      }),
+    );
+    call.then((page) => page.entries.forEach((workspace) => addButton(workspace.id)), () => {});
+    if (subscribe) {
+      subscribing = call;
+      call.then(
+        () => {
+          subscribed = true;
+        },
+        () => {},
+      ).finally(() => {
+        subscribing = null;
       });
-      page.entries.forEach((workspace) => addButton(workspace.id));
-      cursor = page.pageInfo.hasMore ? (page.pageInfo.nextCursor ?? undefined) : undefined;
-    } while (cursor && !disposed);
-  })().catch((error: unknown) => console.error("[open-with] cannot list workspaces", error));
+    }
+    return withDeadline("workspaces.list", call);
+  };
+  let listed = false;
+  const listing = retryUntilDone(
+    "workspaces.list",
+    async () => {
+      let cursor: string | undefined;
+      do {
+        const page = await listPage(cursor);
+        cursor = page.pageInfo.hasMore ? (page.pageInfo.nextCursor ?? undefined) : undefined;
+      } while (cursor && !disposed);
+      // Keep listing until the subscription answers. Each list also adds the new workspaces.
+      if (!subscribed) throw new Error("The workspace subscription has not answered yet");
+      listed = true;
+      console.info(`[open-with] Open With button on ${buttons.size} workspaces`);
+    },
+    {
+      stopped: () => disposed || listed,
+      impact:
+        "Until it answers, some workspaces can have no Open With button. Paseo loads one copy for each connected host; for a host that is offline, this is expected.",
+    },
+  );
 
   // Picks up apps installed or removed while Paseo stays open.
   const timer = setInterval(() => void refresh(), REFRESH_MS);
@@ -134,6 +176,7 @@ export function installMenu(client: PluginClientContext): OpenWithMenu {
     refresh,
     dispose() {
       disposed = true;
+      listing.cancel();
       clearInterval(timer);
       unsubscribe();
       buttons.forEach((button) => button.remove());

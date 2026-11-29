@@ -1,7 +1,7 @@
 {
   "name": "paseo-open-with",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "files": [
     "assets/",
     "paseo-plugin.json",
@@ -20,7 +20,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test server/*.test.ts",
+    "test": "tsx --test server/*.test.ts client/*.test.ts",
     "pack:npm": "node scripts/pack-npm.mjs"
   },
   "devDependencies": {

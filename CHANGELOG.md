@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.5
+
+- A host call that does not answer no longer turns off the Open With button or
+  the file link menu without a message
+  ([#3](https://github.com/stv1024/paseo-open-with/issues/3)). `hosts.list`
+  and `workspaces.list` now have a 15 s deadline. After a failure or a timeout,
+  the plugin writes one `[open-with] … failed` warning to the console and tries
+  again (1 s to 30 s apart) until the call answers, then writes one
+  `succeeded after N tries` line. A right-click on a file link that this copy
+  of the plugin cannot answer yet also writes one warning.
+- Each copy of the plugin writes one info line when it is ready
+  (`File link menu ready for host …`, `Open With button on N workspaces`). On
+  macOS the app writes the console to `~/Library/Logs/Paseo/main.log`, so this
+  file shows which call is stuck. A copy for an offline host warns and retries;
+  that is expected.
+- The header buttons no longer wait for the app list. A slow apps RPC now
+  writes a warning after 15 s.
+
 ## 0.2.4
 
 - Fix the file link menu that showed "Workspace folder not found" about one

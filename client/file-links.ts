@@ -8,6 +8,7 @@ import {
   type FileLinkFailure,
 } from "../shared/file-links";
 import type { App } from "../shared/open-with";
+import { retryUntilDone, withDeadline } from "./calls";
 import { SETTINGS_ID, type OpenWithMenu } from "./menu";
 import { messages } from "./messages";
 
@@ -102,8 +103,6 @@ type Resolution =
 
 const EDGE = 8;
 const ERROR_MS = 2000;
-const RETRY_MIN_MS = 1000;
-const RETRY_MAX_MS = 30_000;
 
 // The Lucide icons that the built-in apps use. Other names get AppWindow.
 const LUCIDE: Record<string, string> = {
@@ -498,48 +497,60 @@ export function installFileLinkMenu(client: PluginClientContext, openWith: OpenW
   // A remote host often loads this plugin before its relay connects. Its first
   // hosts.list then fails, so try again until it answers. Before 0.2.4 that copy
   // answered every route, and its menu covered the menu of the right host.
+  // A hosts.list that never settles gets a deadline, so it cannot turn the menu off silently (#3).
   let ownServerId: string | null | undefined;
   let disposed = false;
-  let asking = false;
-  let retry: unknown = null;
-  let retryMs = RETRY_MIN_MS;
-  const askOwnServerId = () => {
-    if (disposed || asking || ownServerId !== undefined) return;
-    asking = true;
-    retry = null;
-    Promise.resolve()
-      .then(() => client.paseo.hosts.list())
-      .then(
+  let warnedOnRightClick = false;
+  let lastError: unknown;
+  const askOwnServerId = retryUntilDone(
+    "hosts.list",
+    async () => {
+      if (ownServerId !== undefined) return;
+      const call = Promise.resolve().then(() => client.paseo.hosts.list());
+      // A late answer still counts, even after the deadline started a new try.
+      call.then(
         (directory) => {
+          if (ownServerId !== undefined) return;
           ownServerId = directory.self.serverId;
+          console.info(`[open-with] File link menu ready for host ${ownServerId}`);
         },
-        (error: unknown) => {
-          if (isUnsupported(error)) {
-            ownServerId = null;
-            return;
-          }
-          if (!disposed) {
-            retry = setTimeout(askOwnServerId, retryMs);
-            retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
-          }
-        },
-      )
-      .finally(() => {
-        asking = false;
-      });
-  };
-  askOwnServerId();
+        () => {},
+      );
+      try {
+        await withDeadline("hosts.list", call);
+      } catch (error) {
+        lastError = error;
+        throw error;
+      }
+    },
+    {
+      stopped: () => disposed || ownServerId !== undefined,
+      giveUp: (error) => {
+        if (!isUnsupported(error)) return false;
+        ownServerId = null;
+        return true;
+      },
+      impact:
+        "Until it answers, this copy of the plugin does not show the file link menu. Paseo loads one copy for each connected host; for a host that is offline, this is expected.",
+    },
+  );
 
   const onContextMenu = (event: DomEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
     const { serverId } = getRouteContext(location.pathname);
-    if (serverId && ownServerId === undefined && !asking) {
+    if (serverId && ownServerId === undefined) {
       // Ask now instead of after the backoff. This right-click goes to the native menu.
-      if (retry !== null) clearTimeout(retry);
-      retryMs = RETRY_MIN_MS;
-      askOwnServerId();
+      askOwnServerId.now();
+      if (!warnedOnRightClick && findTarget(event)) {
+        warnedOnRightClick = true;
+        // Every copy that waits warns once. A copy for an offline host also waits, so this is a warning, not an error.
+        console.warn(
+          `[open-with] No file link menu from this copy of the plugin: hosts.list has not answered yet, so it cannot tell if page host ${serverId} is its host.`,
+          lastError ?? "",
+        );
+      }
     }
     if (serverId && ownServerId !== null && serverId !== ownServerId) {
       return;
@@ -556,7 +567,7 @@ export function installFileLinkMenu(client: PluginClientContext, openWith: OpenW
   document.addEventListener("contextmenu", onContextMenu, true);
   return () => {
     disposed = true;
-    if (retry !== null) clearTimeout(retry);
+    askOwnServerId.cancel();
     document.removeEventListener("contextmenu", onContextMenu, true);
     closeMenu?.();
   };
