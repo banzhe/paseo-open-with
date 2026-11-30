@@ -2,9 +2,14 @@
 
 ## 0.2.5
 
+This release makes the plugin more robust and easier to diagnose for
+[#3](https://github.com/stv1024/paseo-open-with/issues/3) (no Open With button
+and no file link menu on Paseo 0.18.0 for macOS). It does not fix a known root
+cause: we could not reproduce the problem. On Paseo 0.18.1 for macOS and
+Windows, both host calls answer at once.
+
 - A host call that does not answer no longer turns off the Open With button or
-  the file link menu without a message
-  ([#3](https://github.com/stv1024/paseo-open-with/issues/3)). `hosts.list`
+  the file link menu without a message. `hosts.list`
   and `workspaces.list` now have a 15 s deadline. After a failure or a timeout,
   the plugin writes one `[open-with] … failed` warning to the console and tries
   again (1 s to 30 s apart) until the call answers, then writes one
