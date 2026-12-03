@@ -4,6 +4,7 @@ export const messages = defineTranslations({
   resources: {
     en: {
       button: "Open with",
+      openInApp: "Open in {{name}}",
       settings: "Open With",
       edit: "Edit apps…",
       noApps: "No apps found",
@@ -40,6 +41,7 @@ export const messages = defineTranslations({
     },
     "zh-CN": {
       button: "用其他程序打开",
+      openInApp: "在 {{name}} 中打开",
       settings: "Open With",
       edit: "编辑程序…",
       noApps: "没有找到程序",

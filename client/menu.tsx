@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { Image } from "react-native";
 import type {
-  PluginButtonBehavior,
+  PluginButton,
   PluginButtonIconProps,
   PluginButtonMenuEntry,
   PluginButtonRegistration,
@@ -27,6 +27,71 @@ function imageIcon(uri: string): ComponentType<PluginButtonIconProps> {
   return icon;
 }
 
+/** What the header buttons do when pressed. Passed in, so tests build them without Paseo. */
+export interface ButtonActions {
+  open(workspaceId: string, app: App): void | Promise<void>;
+  openSettings(): void;
+}
+
+/** The header buttons for one workspace: the press button on the left, the menu on the right. */
+export interface WorkspaceButtons {
+  primary: PluginButton<PluginText>;
+  menu: PluginButton<PluginText>;
+}
+
+/** The apps that can start now, in the order the settings give. */
+function availableApps(apps: readonly App[]): App[] {
+  return apps.filter((app) => app.enabled && app.command);
+}
+
+/** Pressing the icon starts the first available app. Hidden while there is none. */
+function primaryButton(workspaceId: string, apps: readonly App[], actions: ButtonActions): PluginButton<PluginText> {
+  const topApp = availableApps(apps)[0];
+  if (!topApp) {
+    return {
+      title: messages.message("button"),
+      icon: "SquareArrowOutUpRight",
+      visible: false,
+      behavior: { kind: "action", onPress() {} },
+    };
+  }
+  return {
+    title: messages.message("openInApp", { name: topApp.name }),
+    icon: topApp.image ? imageIcon(topApp.image) : topApp.icon,
+    visible: true,
+    behavior: { kind: "action", onPress: () => actions.open(workspaceId, topApp) },
+  };
+}
+
+function menuButton(workspaceId: string, apps: readonly App[], actions: ButtonActions): PluginButton<PluginText> {
+  const items: PluginButtonMenuEntry<PluginText>[] = availableApps(apps).map((app) => ({
+    kind: "item",
+    id: app.id,
+    title: app.name,
+    icon: app.image ? imageIcon(app.image) : app.icon,
+    behavior: { kind: "action", onPress: () => actions.open(workspaceId, app) },
+  }));
+  if (items.length === 0) {
+    items.push({ kind: "item", id: "none", title: messages.message("noApps"), disabled: true, behavior: { kind: "action", onPress() {} } });
+  }
+  items.push(
+    { kind: "separator", id: "settings-separator" },
+    {
+      kind: "item",
+      id: "settings",
+      title: messages.message("edit"),
+      icon: "Settings2",
+      behavior: { kind: "action", onPress: () => actions.openSettings() },
+    },
+  );
+  return { title: messages.message("button"), icon: "SquareArrowOutUpRight", behavior: { kind: "menu", items } };
+}
+
+/** Both header buttons for a workspace, built together so a refresh can never update one alone. */
+export function buildWorkspaceButtons(workspaceId: string, apps: readonly App[], actions: ButtonActions): WorkspaceButtons {
+  return { primary: primaryButton(workspaceId, apps, actions), menu: menuButton(workspaceId, apps, actions) };
+}
+
 export interface OpenWithMenu {
   /** The apps from the last read. */
   apps(): readonly App[];
@@ -36,64 +101,41 @@ export interface OpenWithMenu {
 }
 
 export function installMenu(client: PluginClientContext): OpenWithMenu {
-  const buttons = new Map<string, PluginButtonRegistration<PluginText>>();
+  const buttons = new Map<string, { primary: PluginButtonRegistration<PluginText>; menu: PluginButtonRegistration<PluginText> }>();
   let apps: App[] = [];
   let disposed = false;
 
-  const open = async (workspaceId: string, app: App) => {
-    const result = await client.rpc(launchRpc, { workspaceId, appId: app.id });
-    if (result.ok) return;
-    const text =
-      result.reason === "not-installed"
-        ? client.i18n.t(messages, "notInstalled", { name: app.name })
-        : result.reason === "no-folder"
-          ? client.i18n.t(messages, "noFolder")
-          : client.i18n.t(messages, "failed", { name: app.name });
-    // Paseo shows a rejected press as an error.
-    throw new Error(result.message ? `${text}: ${result.message}` : text);
-  };
-
-  // Titles are messages, not strings, so Paseo translates them again when the language changes.
-  const behavior = (workspaceId: string): PluginButtonBehavior<PluginText> => {
-    const items: PluginButtonMenuEntry<PluginText>[] = apps
-      .filter((app) => app.enabled && app.command)
-      .map((app) => ({
-        kind: "item",
-        id: app.id,
-        title: app.name,
-        icon: app.image ? imageIcon(app.image) : app.icon,
-        behavior: { kind: "action", onPress: () => open(workspaceId, app) },
-      }));
-    if (items.length === 0) {
-      items.push({ kind: "item", id: "none", title: messages.message("noApps"), disabled: true, behavior: { kind: "action", onPress() {} } });
-    }
-    items.push(
-      { kind: "separator", id: "settings-separator" },
-      {
-        kind: "item",
-        id: "settings",
-        title: messages.message("edit"),
-        icon: "Settings2",
-        behavior: { kind: "action", onPress: () => client.openSettings(SETTINGS_ID) },
-      },
-    );
-    return { kind: "menu", items };
+  const actions: ButtonActions = {
+    async open(workspaceId, app) {
+      const result = await client.rpc(launchRpc, { workspaceId, appId: app.id });
+      if (result.ok) return;
+      const text =
+        result.reason === "not-installed"
+          ? client.i18n.t(messages, "notInstalled", { name: app.name })
+          : result.reason === "no-folder"
+            ? client.i18n.t(messages, "noFolder")
+            : client.i18n.t(messages, "failed", { name: app.name });
+      // Paseo shows a rejected press as an error.
+      throw new Error(result.message ? `${text}: ${result.message}` : text);
+    },
+    openSettings() {
+      client.openSettings(SETTINGS_ID);
+    },
   };
 
   const addButton = (workspaceId: string) => {
     if (disposed || buttons.has(workspaceId)) return;
-    buttons.set(
-      workspaceId,
-      client.addHeaderButton({
-        id: "open-with",
-        workspaceId,
-        button: { title: messages.message("button"), icon: "SquareArrowOutUpRight", behavior: behavior(workspaceId) },
-      }),
-    );
+    const build = buildWorkspaceButtons(workspaceId, apps, actions);
+    // Paseo draws header buttons in registration order: the press button is registered first, so it is leftmost.
+    const primary = client.addHeaderButton({ id: "open-with-primary", workspaceId, button: build.primary });
+    const menu = client.addHeaderButton({ id: "open-with", workspaceId, button: build.menu });
+    buttons.set(workspaceId, { primary, menu });
   };
 
   const removeButton = (workspaceId: string) => {
-    buttons.get(workspaceId)?.remove();
+    const button = buttons.get(workspaceId);
+    button?.primary.remove();
+    button?.menu.remove();
     buttons.delete(workspaceId);
   };
 
@@ -105,7 +147,11 @@ export function installMenu(client: PluginClientContext): OpenWithMenu {
       return;
     }
     if (disposed) return;
-    for (const [workspaceId, button] of buttons) button.update({ behavior: behavior(workspaceId) });
+    for (const [workspaceId, button] of buttons) {
+      const build = buildWorkspaceButtons(workspaceId, apps, actions);
+      button.primary.update(build.primary);
+      button.menu.update(build.menu);
+    }
   };
 
   const unsubscribe = client.paseo.workspaces.subscribe((update) => {
@@ -179,7 +225,10 @@ export function installMenu(client: PluginClientContext): OpenWithMenu {
       listing.cancel();
       clearInterval(timer);
       unsubscribe();
-      buttons.forEach((button) => button.remove());
+      buttons.forEach((button) => {
+        button.primary.remove();
+        button.menu.remove();
+      });
       buttons.clear();
     },
   };
