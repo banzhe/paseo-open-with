@@ -8,13 +8,15 @@ Open With 在 workspace 顶栏加一个按钮。点按钮，再点一个程序�
 
 菜单预置了 Fork、GitHub Desktop、VS Code、Cursor、终端和文件管理器。菜单只显示在运行 daemon 的电脑上找到的程序。能读到程序图标时，显示程序自己的图标。
 
+菜单里还有 **VS Code (SSH)**。这一项用你本机的 VS Code，通过 Remote-SSH 打开 workspace。先要在插件设置里填 **SSH 主机**。
+
 ## 打开文件链接
 
 右击 Agent 回复里的本地文件链接，例如 `src/app.ts:42` 或 `D:\out\chart.png`：
 
 - **在文件夹中显示**：打开资源管理器或 Finder，并选中这个文件。
 - **打开**：用默认程序打开文件。
-- **打开方式 ›**：用列表里的程序打开文件。Fork 和 GitHub Desktop 打开文件所在的 git 仓库，终端打开文件所在的目录。
+- **打开方式 ›**：用列表里的程序打开文件。Fork 和 GitHub Desktop 打开文件所在的 git 仓库，终端打开文件所在的目录。VS Code (SSH) 打开 SSH 主机上的这个文件。
 - **复制路径**：复制绝对路径。
 
 右击 Agent 回复里的图片，还可以 **复制图片**。左键单击保持 Paseo 原来的行为。

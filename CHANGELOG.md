@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add **VS Code (SSH)**. Set **SSH Host** in the plugin settings, as the Host
+  name from your `~/.ssh/config`, for example `my-server` or `dev@my-server`.
+  The item then opens the workspace, or the file link, in the VS Code on your own
+  computer, through Remote-SSH. It does not run `code` on the daemon machine, so
+  a remote daemon needs no editor installed.
+
 ## 0.2.5
 
 This release makes the plugin more robust and easier to diagnose for

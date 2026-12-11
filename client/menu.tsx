@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { Image } from "react-native";
+import { openExternalUrl } from "@getpaseo/plugin/client";
 import type {
   PluginButtonBehavior,
   PluginButtonIconProps,
@@ -42,7 +43,17 @@ export function installMenu(client: PluginClientContext): OpenWithMenu {
 
   const open = async (workspaceId: string, app: App) => {
     const result = await client.rpc(launchRpc, { workspaceId, appId: app.id });
-    if (result.ok) return;
+    if (result.ok) {
+      if (!result.url) return;
+      try {
+        await openExternalUrl(result.url);
+        return;
+      } catch (error) {
+        const text = client.i18n.t(messages, "failed", { name: app.name });
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(message ? `${text}: ${message}` : text);
+      }
+    }
     const text =
       result.reason === "not-installed"
         ? client.i18n.t(messages, "notInstalled", { name: app.name })

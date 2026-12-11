@@ -43,6 +43,12 @@ Built-in apps:
 
 The menu shows only the apps it finds. Apps on `PATH` are found too.
 
+The menu also has **VS Code (SSH)**. This item starts no program on the daemon
+machine. It opens the workspace in the VS Code on your own computer, through
+Remote-SSH. Set **SSH Host** in the plugin settings first, as the Host name from
+your `~/.ssh/config`, for example `my-server` or `dev@my-server`. The item shows
+only after you set the host.
+
 On Linux, the Terminal app gives gnome-terminal `--working-directory` and Konsole
 `--workdir`. Other terminals, through `x-terminal-emulator`, start in the folder
 because the app runs with the folder as its working directory.
@@ -67,6 +73,7 @@ In **Open With ›**, each app gets what it can use:
 | Fork, GitHub Desktop | the git repository that holds the file |
 | Terminal | the folder that holds the file |
 | VS Code, Cursor, and apps you add | the file itself |
+| VS Code (SSH) | the file itself, on the SSH host |
 
 Right-click an image in an agent reply to get **Copy Image** too. The file items
 show only when the image comes from a local file.

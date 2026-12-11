@@ -2,7 +2,15 @@ import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
 /** Built-in apps, in their default menu order. The daemon finds where each one is installed. */
-export const PRESET_IDS = ["fork", "github-desktop", "vscode", "cursor", "terminal", "file-manager"] as const;
+export const PRESET_IDS = [
+  "fork",
+  "github-desktop",
+  "vscode",
+  "vscode-ssh",
+  "cursor",
+  "terminal",
+  "file-manager",
+] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
 
 /** Replaced with the workspace folder in each argument. */
@@ -23,6 +31,8 @@ export type Entry = z.infer<typeof entrySchema>;
 
 export const settingsSchema = z.object({
   entries: z.array(entrySchema).max(64).default([]),
+  /** The machine that a Remote SSH editor connects to. Empty until the user sets it. */
+  sshHost: z.string().trim().max(255).default(""),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -88,6 +98,8 @@ export function splitArgs(line: string): string[] {
 export const appSchema = z.object({
   id: z.string(),
   preset: z.string(),
+  /** `uri` opens a URL, such as `vscode://vscode-remote/...`, instead of running a program. */
+  kind: z.enum(["command", "uri"]).default("command"),
   enabled: z.boolean(),
   name: z.string(),
   icon: z.string(),
@@ -121,7 +133,7 @@ export const launchRpc = defineRpc({
     appId: z.string().min(1).max(64),
   }),
   output: z.discriminatedUnion("ok", [
-    z.object({ ok: z.literal(true) }),
+    z.object({ ok: z.literal(true), url: z.string().optional() }),
     z.object({ ok: z.literal(false), reason: launchFailureSchema, message: z.string().optional() }),
   ]),
 });

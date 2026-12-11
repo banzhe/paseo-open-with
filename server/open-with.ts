@@ -3,20 +3,32 @@ import { dirname } from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext, PluginSettings } from "@getpaseo/plugin/server";
 import { appsRpc, launchRpc, mergeEntries, settingsSchema, type App } from "../shared/open-with";
-import { buildCommand, describeEntry, launch, nodeRuntime, PRESETS, resolveCommand, targetPath } from "./apps";
+import {
+  buildCommand,
+  buildVscodeSshUri,
+  describeEntry,
+  launch,
+  nodeRuntime,
+  PRESETS,
+  resolveCommand,
+  targetPath,
+} from "./apps";
 import { readIcons } from "./icons";
 import type { PresetId } from "../shared/open-with";
 
 type Paseo = PluginHandlerContext["paseo"];
 export type Settings = PluginSettings<typeof settingsSchema>;
 
-async function storedEntries(settings: Settings) {
+/** The saved document, with the presets that the user has not stored yet. */
+async function storedState(settings: Settings) {
   const state = await settings.read();
-  return mergeEntries(state.status === "ready" ? state.values.entries : []);
+  if (state.status !== "ready") return { entries: mergeEntries([]), sshHost: "" };
+  return { entries: mergeEntries(state.values.entries), sshHost: state.values.sshHost };
 }
 
 /** Where to read each app's icon: the program, or a sibling exe when the program is a script. */
 function iconSource(app: App): string | null {
+  if (app.kind === "uri") return null;
   if (app.preset && app.command === app.defaults.command) {
     const iconFrom = PRESETS[app.preset as PresetId].iconFrom?.(nodeRuntime);
     if (iconFrom) return resolveCommand(iconFrom, nodeRuntime);
@@ -25,7 +37,8 @@ function iconSource(app: App): string | null {
 }
 
 export async function listApps(settings: Settings): Promise<RpcOutput<typeof appsRpc>> {
-  const apps = (await storedEntries(settings)).map((entry) => describeEntry(entry, nodeRuntime));
+  const state = await storedState(settings);
+  const apps = state.entries.map((entry) => describeEntry(entry, nodeRuntime, state.sshHost));
   const sources = apps.map(iconSource);
   const icons = await readIcons(sources.filter((s): s is string => s !== null));
   return {
@@ -43,7 +56,7 @@ async function workspaceFolder(paseo: Paseo, workspaceId: string): Promise<strin
 }
 
 export type OpenResult =
-  | { ok: true }
+  | { ok: true; url?: string }
   | { ok: false; reason: "unknown-app" | "not-installed" | "failed"; message?: string };
 
 /** Opens a file or folder in one app from the list. */
@@ -53,9 +66,16 @@ export async function openInApp(
   isDirectory: boolean,
   settings: Settings,
 ): Promise<OpenResult> {
-  const entry = (await storedEntries(settings)).find((e) => e.id === appId);
+  const state = await storedState(settings);
+  const entry = state.entries.find((e) => e.id === appId);
   if (!entry) return { ok: false, reason: "unknown-app" };
-  const app = describeEntry(entry, nodeRuntime);
+  const app = describeEntry(entry, nodeRuntime, state.sshHost);
+
+  if (app.kind === "uri") {
+    if (!state.sshHost.trim()) return { ok: false, reason: "not-installed" };
+    const target = targetPath(app, path, isDirectory, nodeRuntime);
+    return { ok: true, url: buildVscodeSshUri(state.sshHost, target, nodeRuntime.platform) };
+  }
   if (!app.command) return { ok: false, reason: "not-installed" };
 
   const target = targetPath(app, path, isDirectory, nodeRuntime);

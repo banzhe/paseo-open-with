@@ -25,7 +25,7 @@ export const fileLinkRpc = defineRpc({
     workspaceId: z.string().min(1).max(512).optional(),
   }),
   output: z.discriminatedUnion("ok", [
-    z.object({ ok: z.literal(true), path: z.string(), isDirectory: z.boolean() }),
+    z.object({ ok: z.literal(true), path: z.string(), isDirectory: z.boolean(), url: z.string().optional() }),
     z.object({
       ok: z.literal(false),
       reason: fileLinkFailureSchema,

@@ -178,7 +178,10 @@ export async function actOnFileLink(
       return { ok: false, reason: "unknown-app", path: filePath };
     }
     const result = await openApp(input.appId, filePath, isDirectory);
-    return result.ok ? { ok: true, path: filePath, isDirectory } : { ...result, path: filePath };
+    if (!result.ok) return { ...result, path: filePath };
+    return result.url
+      ? { ok: true, path: filePath, isDirectory, url: result.url }
+      : { ok: true, path: filePath, isDirectory };
   }
   if (input.action !== "resolve") {
     try {

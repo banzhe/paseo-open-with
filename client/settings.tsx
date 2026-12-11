@@ -33,9 +33,10 @@ export function SettingsScreen(props: Props) {
       key={state.revision}
       {...props}
       stored={state.values.entries}
+      storedSshHost={state.values.sshHost}
       saving={state.saving}
       saveError={state.saveError}
-      save={(entries) => state.save({ entries }, state.revision)}
+      save={(sshHost, entries) => state.save({ sshHost, entries }, state.revision)}
     />
   );
 }
@@ -43,19 +44,22 @@ export function SettingsScreen(props: Props) {
 function Editor({
   theme,
   stored,
+  storedSshHost,
   saving,
   saveError,
   save,
   onSaved,
 }: Props & {
   stored: Entry[];
+  storedSshHost: string;
   saving: boolean;
   saveError: string | null;
-  save(entries: Entry[]): Promise<boolean>;
+  save(sshHost: string, entries: Entry[]): Promise<boolean>;
 }) {
   const { t } = useTranslation(messages);
   const c = theme.colors;
   const listApps = useRpc(appsRpc);
+  const [sshHost, setSshHost] = useState(storedSshHost);
   const [draft, setDraft] = useState(() => mergeEntries(stored));
   const [apps, setApps] = useState<Map<string, App>>(new Map());
   const [editing, setEditing] = useState<string | null>(null);
@@ -71,6 +75,11 @@ function Editor({
 
   const change = (next: Entry[]) => {
     setDraft(next);
+    setSaved(false);
+    setError("");
+  };
+  const changeSshHost = (text: string) => {
+    setSshHost(text);
     setSaved(false);
     setError("");
   };
@@ -93,7 +102,7 @@ function Editor({
       setError(t("commandRequired"));
       return;
     }
-    if (await save(draft)) {
+    if (await save(sshHost, draft)) {
       setSaved(true);
       onSaved();
     }
@@ -113,6 +122,14 @@ function Editor({
 
   return (
     <View style={{ gap: 16 }}>
+      <SettingsCard>
+        <SettingsInput
+          label={t("sshHost")}
+          initialValue={sshHost}
+          placeholder="user@host"
+          onChangeText={changeSshHost}
+        />
+      </SettingsCard>
       <SettingsSection title={t("apps")}>
         <SettingsCard>
           {draft.map((entry, index) => {
@@ -138,7 +155,7 @@ function Editor({
                     </Text>
                     {app && (
                       <Text style={{ color: c.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
-                        {app.command ?? t("notFound")}
+                        {app.command ?? (app.kind === "uri" ? t("setSshHost") : t("notFound"))}
                       </Text>
                     )}
                   </View>
@@ -187,6 +204,7 @@ function EntryFields({
 }) {
   const { t } = useTranslation(messages);
   const defaults = app?.defaults;
+  const remote = entry.preset === "vscode-ssh";
   return (
     <View>
       <SettingsInput
@@ -195,19 +213,23 @@ function EntryFields({
         placeholder={defaults?.name}
         onChangeText={(name) => patch({ name })}
       />
-      <SettingsInput
-        label={t("command")}
-        initialValue={entry.command}
-        placeholder={defaults?.command ?? (entry.preset ? t("notFound") : "C:\\Program Files\\App\\App.exe")}
-        onChangeText={(command) => patch({ command })}
-      />
-      <SettingsInput
-        label={t("args")}
-        hint={t("argsHint")}
-        initialValue={entry.args}
-        placeholder={defaults?.args ?? '"{path}"'}
-        onChangeText={(args) => patch({ args })}
-      />
+      {!remote && (
+        <SettingsInput
+          label={t("command")}
+          initialValue={entry.command}
+          placeholder={defaults?.command ?? (entry.preset ? t("notFound") : "C:\\Program Files\\App\\App.exe")}
+          onChangeText={(command) => patch({ command })}
+        />
+      )}
+      {!remote && (
+        <SettingsInput
+          label={t("args")}
+          hint={t("argsHint")}
+          initialValue={entry.args}
+          placeholder={defaults?.args ?? '"{path}"'}
+          onChangeText={(args) => patch({ args })}
+        />
+      )}
       <SettingsInput
         label={t("icon")}
         hint={t("iconHint")}

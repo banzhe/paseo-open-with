@@ -8,13 +8,15 @@ Open With adds a button to the workspace header. Click it, then click an app, an
 
 The menu starts with Fork, GitHub Desktop, VS Code, Cursor, a terminal, and the file manager. It shows only the apps it finds on the computer that runs the daemon. Where it can, it shows each app's own icon.
 
+The menu also has **VS Code (SSH)**. This item opens the workspace in the VS Code on your own computer, through Remote-SSH. Set **SSH Host** in the plugin settings first.
+
 ## Open a file link
 
 Right-click a local file link in an agent reply, for example `src/app.ts:42` or `D:\out\chart.png`:
 
 - **Show in Folder** opens File Explorer or Finder with the file selected.
 - **Open** opens the file with its default app.
-- **Open With ›** opens the file in an app from your list. Fork and GitHub Desktop get the git repository that holds the file, and the terminal gets its folder.
+- **Open With ›** opens the file in an app from your list. Fork and GitHub Desktop get the git repository that holds the file, and the terminal gets its folder. VS Code (SSH) gets the file on the SSH host.
 - **Copy Path** copies the absolute path.
 
 Right-click an image in an agent reply to get **Copy Image** too. Left-click keeps Paseo's own behavior.

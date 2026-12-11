@@ -1,4 +1,4 @@
-import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import {
   fileLinkRpc,
@@ -98,7 +98,7 @@ declare function setTimeout(callback: () => void, ms: number): unknown;
 declare function clearTimeout(handle: unknown): void;
 
 type Resolution =
-  | { ok: true; path: string; isDirectory: boolean }
+  | { ok: true; path: string; isDirectory: boolean; url?: string }
   | { ok: false; reason: FileLinkFailure; path?: string; message?: string };
 
 const EDGE = 8;
@@ -361,11 +361,19 @@ export function installFileLinkMenu(client: PluginClientContext, openWith: OpenW
 
     const act = (action: "reveal" | "open" | "app", app?: App) => async () => {
       const result = await call(action, app?.id);
-      if (result.ok) {
-        close();
-      } else {
+      if (!result.ok) {
         showError(failureText(result.reason, app));
+        return;
       }
+      if (result.url) {
+        try {
+          await openExternalUrl(result.url);
+        } catch {
+          showError(failureText("failed", app));
+          return;
+        }
+      }
+      close();
     };
 
     const copy = async (write: () => Promise<void>) => {

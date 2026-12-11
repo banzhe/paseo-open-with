@@ -32,6 +32,8 @@ interface Preset {
   iconFrom?(runtime: Runtime): string[];
   /** What the app opens for a file: its folder, or the git repository that holds it. */
   target?: "folder" | "repo";
+  /** `uri` presets build a URL instead of running a program. */
+  kind?: "uri";
 }
 
 const home = (runtime: Runtime) => runtime.env.HOME ?? runtime.env.USERPROFILE ?? "";
@@ -85,6 +87,12 @@ export const PRESETS: Record<PresetId, Preset> = {
         : r.platform === "darwin"
           ? [...macApp(r, "Visual Studio Code", "Contents/Resources/app/bin/code"), "code"]
           : ["code"],
+  },
+  "vscode-ssh": {
+    name: "VS Code (SSH)",
+    icon: "Code",
+    kind: "uri",
+    commands: () => [],
   },
   cursor: {
     name: "Cursor",
@@ -176,9 +184,55 @@ export function expandEnv(value: string, runtime: Runtime): string {
   return out;
 }
 
+/**
+ * Encodes each path segment. A Windows drive keeps its colon and becomes lower case,
+ * because VS Code reads `vscode-remote/ssh-remote+host/c:/...` and a `%3A` there names no drive.
+ */
+function encodeSshPath(remotePath: string, platform: NodeJS.Platform): string {
+  const parts = (platform === "win32" ? remotePath.replace(/\\/g, "/") : remotePath)
+    .split("/")
+    .filter((part) => part !== "");
+  const encoded = parts.map((part) =>
+    /^[A-Za-z]:$/.test(part) ? part.toLowerCase() : encodeURIComponent(part),
+  );
+  return `/${encoded.join("/")}`;
+}
+
+/**
+ * The part of a Remote SSH URL that names the machine.
+ * `@` and `:` stay readable, so `user@host` and `host:port` keep their meaning.
+ */
+function vscodeSshPrefix(host: string): string {
+  const encodedHost = encodeURIComponent(host).replace(/%40/g, "@").replace(/%3A/gi, ":");
+  return `vscode://vscode-remote/ssh-remote+${encodedHost}`;
+}
+
+/** The URL that opens a folder on `sshHost` from the VS Code on this computer. */
+export function buildVscodeSshUri(sshHost: string, targetPath: string, platform: NodeJS.Platform): string {
+  const host = sshHost.trim();
+  if (!host) throw new Error("An SSH host is required");
+  return `${vscodeSshPrefix(host)}${encodeSshPath(targetPath, platform)}`;
+}
+
 /** The menu entry after merging stored fields over the preset. */
-export function describeEntry(entry: Entry, runtime: Runtime): App {
+export function describeEntry(entry: Entry, runtime: Runtime, sshHost = ""): App {
   const preset = entry.preset ? PRESETS[entry.preset as PresetId] : undefined;
+  if (preset?.kind === "uri") {
+    const host = sshHost.trim();
+    const command = host ? vscodeSshPrefix(host) : null;
+    const defaults = { name: preset.name, icon: preset.icon, command, args: "" };
+    return {
+      id: entry.id,
+      preset: entry.preset,
+      kind: "uri",
+      enabled: entry.enabled,
+      name: entry.name || defaults.name,
+      icon: entry.icon || defaults.icon,
+      command,
+      args: "",
+      defaults,
+    };
+  }
   const defaultCommand = preset ? resolveCommand(preset.commands(runtime), runtime) : null;
   const command = entry.command ? resolveCommand([entry.command], runtime) : defaultCommand;
   const defaults = {
@@ -190,6 +244,7 @@ export function describeEntry(entry: Entry, runtime: Runtime): App {
   return {
     id: entry.id,
     preset: entry.preset,
+    kind: "command",
     enabled: entry.enabled,
     name: entry.name || defaults.name || entry.command || entry.id,
     icon: entry.icon || defaults.icon,

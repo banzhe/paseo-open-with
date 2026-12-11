@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeEntries, presetEntry, PRESET_IDS, splitArgs, type Entry } from "../shared/open-with";
-import { buildCommand, describeEntry, expandEnv, resolveCommand, targetPath, type Runtime } from "./apps";
+import { appSchema, mergeEntries, presetEntry, PRESET_IDS, settingsSchema, splitArgs, type Entry } from "../shared/open-with";
+import { buildCommand, buildVscodeSshUri, describeEntry, expandEnv, resolveCommand, targetPath, type Runtime } from "./apps";
+import type { PluginSettings } from "@getpaseo/plugin/server";
+import { openInApp } from "./open-with";
 
 function windows(files: string[], env: Record<string, string> = {}): Runtime {
   const set = new Set(files.map((f) => f.toLowerCase()));
@@ -145,4 +147,87 @@ test("the Linux terminal preset passes the folder option that each terminal know
   // A changed program gets the options of that program.
   const own = describeEntry({ ...presetEntry("terminal"), command: "konsole" }, linux(["/usr/bin/konsole", "/usr/bin/gnome-terminal"]));
   assert.equal(own.args, '--workdir "{path}"');
+});
+
+test("buildVscodeSshUri names the host and keeps the path readable", () => {
+  assert.equal(
+    buildVscodeSshUri("my-server", "/home/me/My Project", "linux"),
+    "vscode://vscode-remote/ssh-remote+my-server/home/me/My%20Project",
+  );
+  assert.equal(
+    buildVscodeSshUri("dev@example.com", "/srv/a#b?c/中文.md", "linux"),
+    "vscode://vscode-remote/ssh-remote+dev@example.com/srv/a%23b%3Fc/%E4%B8%AD%E6%96%87.md",
+  );
+  assert.equal(
+    buildVscodeSshUri("dev@example.com:2222", "/srv", "linux"),
+    "vscode://vscode-remote/ssh-remote+dev@example.com:2222/srv",
+  );
+  assert.equal(
+    buildVscodeSshUri("my-server", "srv/My App", "linux"),
+    "vscode://vscode-remote/ssh-remote+my-server/srv/My%20App",
+  );
+  assert.equal(
+    buildVscodeSshUri("  win-box  ", "C:\\Users\\me\\My App\\a#b.ts", "win32"),
+    "vscode://vscode-remote/ssh-remote+win-box/c:/Users/me/My%20App/a%23b.ts",
+  );
+  assert.throws(() => buildVscodeSshUri("   ", "/srv", "linux"));
+});
+
+test("describeEntry points the SSH preset at the saved host", () => {
+  const r = mac([]);
+  const empty = describeEntry(presetEntry("vscode-ssh"), r);
+  assert.equal(empty.kind, "uri");
+  assert.equal(empty.command, null);
+  assert.equal(empty.args, "");
+  assert.equal(empty.name, "VS Code (SSH)");
+  assert.equal(empty.icon, "Code");
+  assert.deepEqual(empty.defaults, { name: "VS Code (SSH)", icon: "Code", command: null, args: "" });
+
+  const set = describeEntry(presetEntry("vscode-ssh"), r, " dev@host ");
+  assert.equal(set.command, "vscode://vscode-remote/ssh-remote+dev@host");
+  assert.equal(set.defaults.command, "vscode://vscode-remote/ssh-remote+dev@host");
+  assert.equal(set.args, "");
+
+  // The saved host changes no other app.
+  assert.equal(describeEntry(presetEntry("vscode"), mac(["/usr/local/bin/code"]), "dev@host").kind, "command");
+});
+
+test("openInApp builds the SSH URL for the folder instead of running a program", async () => {
+  const ready = (sshHost: string) =>
+    ({ read: async () => ({ status: "ready", revision: "1", values: { entries: [], sshHost } }) }) as unknown as PluginSettings<
+      typeof settingsSchema
+    >;
+  assert.deepEqual(await openInApp("vscode-ssh", "/home/me/project", true, ready("dev@host")), {
+    ok: true,
+    url: "vscode://vscode-remote/ssh-remote+dev@host/home/me/project",
+  });
+  assert.deepEqual(await openInApp("vscode-ssh", "/home/me/project", true, ready("  ")), {
+    ok: false,
+    reason: "not-installed",
+  });
+});
+
+test("the SSH preset is in the default list and old settings still load", () => {
+  assert.equal(PRESET_IDS.indexOf("vscode-ssh"), PRESET_IDS.indexOf("vscode") + 1);
+  assert.ok(mergeEntries([]).some((entry) => entry.id === "vscode-ssh"));
+  assert.ok(mergeEntries([presetEntry("vscode")]).some((entry) => entry.id === "vscode-ssh"));
+
+  const old = settingsSchema.parse({ entries: [{ id: "custom-1", command: "C:\\x.exe" }] });
+  assert.equal(old.sshHost, "");
+  assert.equal(old.entries[0]?.command, "C:\\x.exe");
+  const merged = mergeEntries(old.entries).map((entry) => entry.id);
+  assert.deepEqual(merged.slice(0, 2), ["custom-1", "fork"]);
+  assert.ok(merged.includes("vscode-ssh"));
+
+  const app = appSchema.parse({
+    id: "vscode",
+    preset: "vscode",
+    enabled: true,
+    name: "VS Code",
+    icon: "Code",
+    command: "code",
+    args: '"{path}"',
+    defaults: { name: "VS Code", icon: "Code", command: "code", args: '"{path}"' },
+  });
+  assert.equal(app.kind, "command");
 });
